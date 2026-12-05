@@ -1,8 +1,12 @@
 package com.custom.rootautoclicker;
 
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
@@ -24,21 +28,22 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class FloatingService extends Service {
+    private static final String CHANNEL_ID = "root_autoclick_channel";
     private WindowManager windowManager;
     private LinearLayout controlPanel;
+    private LinearLayout toolsContainer;
     private WindowManager.LayoutParams panelParams;
 
     private boolean isPlaying = false;
     private boolean isHidden = false;
     private boolean isMinimized = false;
-
-    private TextView btnPlay, btnAddTap, btnAddSwipe, btnRemove, btnHide, btnMinimize, btnClose;
+    private TextView btnPlay, btnHide, btnMinimize;
 
     private static class TargetItem {
-        TextView viewStart;
-        WindowManager.LayoutParams paramsStart;
-        TextView viewEnd;
-        WindowManager.LayoutParams paramsEnd;
+        TextView view;
+        WindowManager.LayoutParams params;
+        TextView endView;
+        WindowManager.LayoutParams endParams;
         int id;
         String type;
         int delayMs;
@@ -54,8 +59,34 @@ public class FloatingService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        startForegroundNotification();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         createControlPanel();
+    }
+
+    private void startForegroundNotification() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID,
+                    "Root Auto Clicker Service",
+                    NotificationManager.IMPORTANCE_LOW
+            );
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+            }
+            Notification notification = new Notification.Builder(this, CHANNEL_ID)
+                    .setContentTitle("Root Auto Clicker กำลังทำงาน")
+                    .setContentText("แตะแถบลอยบนหน้าจอเพื่อควบคุม")
+                    .setSmallIcon(android.R.drawable.ic_menu_compass)
+                    .build();
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(1001, notification);
+            }
+        }
     }
 
     private int getLayoutFlag() {
@@ -79,40 +110,41 @@ public class FloatingService extends Service {
 
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.parseColor("#E61E1E1E"));
-        bg.setCornerRadius(44f);
+        bg.setCornerRadius(45f);
         bg.setStroke(2, Color.parseColor("#555555"));
         controlPanel.setBackground(bg);
 
-        TextView dragHandle = createIconButton("⋮⋮", Color.LTGRAY);
-        controlPanel.addView(dragHandle);
+        btnMinimize = createIconButton("◧", Color.parseColor("#4FC3F7"));
+        controlPanel.addView(btnMinimize);
+
+        toolsContainer = new LinearLayout(this);
+        toolsContainer.setOrientation(LinearLayout.VERTICAL);
 
         btnPlay = createIconButton("▶", Color.parseColor("#00E676"));
         btnPlay.setOnClickListener(v -> togglePlay());
-        controlPanel.addView(btnPlay);
+        toolsContainer.addView(btnPlay);
 
-        btnAddTap = createIconButton("+", Color.WHITE);
+        TextView btnAddTap = createIconButton("+", Color.WHITE);
         btnAddTap.setOnClickListener(v -> addTarget("TAP"));
-        controlPanel.addView(btnAddTap);
+        toolsContainer.addView(btnAddTap);
 
-        btnAddSwipe = createIconButton("⇅", Color.parseColor("#CE93D8"));
+        TextView btnAddSwipe = createIconButton("⇅", Color.parseColor("#CE93D8"));
         btnAddSwipe.setOnClickListener(v -> addTarget("SWIPE"));
-        controlPanel.addView(btnAddSwipe);
+        toolsContainer.addView(btnAddSwipe);
 
-        btnRemove = createIconButton("−", Color.WHITE);
+        TextView btnRemove = createIconButton("−", Color.WHITE);
         btnRemove.setOnClickListener(v -> removeLastTarget());
-        controlPanel.addView(btnRemove);
+        toolsContainer.addView(btnRemove);
 
         btnHide = createIconButton("👁", Color.WHITE);
         btnHide.setOnClickListener(v -> toggleHideTargets());
-        controlPanel.addView(btnHide);
+        toolsContainer.addView(btnHide);
 
-        btnMinimize = createIconButton("◧", Color.parseColor("#4FC3F7"));
-        btnMinimize.setOnClickListener(v -> toggleMinimize());
-        controlPanel.addView(btnMinimize);
-
-        btnClose = createIconButton("✕", Color.parseColor("#FF5252"));
+        TextView btnClose = createIconButton("✕", Color.parseColor("#FF5252"));
         btnClose.setOnClickListener(v -> stopSelf());
-        controlPanel.addView(btnClose);
+        toolsContainer.addView(btnClose);
+
+        controlPanel.addView(toolsContainer);
 
         panelParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -122,13 +154,13 @@ public class FloatingService extends Service {
                 PixelFormat.TRANSLUCENT
         );
         panelParams.gravity = Gravity.TOP | Gravity.START;
-        panelParams.x = 24;
-        panelParams.y = 260;
+        panelParams.x = 30;
+        panelParams.y = 250;
 
-        dragHandle.setOnTouchListener(new View.OnTouchListener() {
+        btnMinimize.setOnTouchListener(new View.OnTouchListener() {
             private int initialX, initialY;
             private float initialTouchX, initialTouchY;
-            private long downTime;
+            private boolean moved;
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
@@ -138,19 +170,18 @@ public class FloatingService extends Service {
                         initialY = panelParams.y;
                         initialTouchX = event.getRawX();
                         initialTouchY = event.getRawY();
-                        downTime = System.currentTimeMillis();
+                        moved = false;
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        panelParams.x = initialX + (int) (event.getRawX() - initialTouchX);
-                        panelParams.y = initialY + (int) (event.getRawY() - initialTouchY);
+                        int dx = (int) (event.getRawX() - initialTouchX);
+                        int dy = (int) (event.getRawY() - initialTouchY);
+                        if (Math.abs(dx) > 10 || Math.abs(dy) > 10) moved = true;
+                        panelParams.x = initialX + dx;
+                        panelParams.y = initialY + dy;
                         windowManager.updateViewLayout(controlPanel, panelParams);
                         return true;
                     case MotionEvent.ACTION_UP:
-                        if (isMinimized && System.currentTimeMillis() - downTime < 220 &&
-                            Math.abs(event.getRawX() - initialTouchX) < 15 &&
-                            Math.abs(event.getRawY() - initialTouchY) < 15) {
-                            toggleMinimize();
-                        }
+                        if (!moved) toggleMinimize();
                         return true;
                 }
                 return false;
@@ -162,30 +193,26 @@ public class FloatingService extends Service {
 
     private void toggleMinimize() {
         isMinimized = !isMinimized;
-        int vis = isMinimized ? View.GONE : View.VISIBLE;
-        btnAddTap.setVisibility(vis);
-        btnAddSwipe.setVisibility(vis);
-        btnRemove.setVisibility(vis);
-        btnHide.setVisibility(vis);
-        btnClose.setVisibility(vis);
-        btnMinimize.setText(isMinimized ? "◨" : "◧");
+        toolsContainer.setVisibility(isMinimized ? View.GONE : View.VISIBLE);
+        btnMinimize.setText(isMinimized ? (isPlaying ? "⏸" : "▶") : "◧");
+        btnMinimize.setTextColor(isMinimized ? (isPlaying ? Color.parseColor("#FFAB00") : Color.parseColor("#00E676")) : Color.parseColor("#4FC3F7"));
     }
 
     private TextView createIconButton(String text, int textColor) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextColor(textColor);
-        tv.setTextSize(19f);
+        tv.setTextSize(20f);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(14, 15, 14, 15);
+        tv.setPadding(16, 16, 16, 16);
         return tv;
     }
 
-    private TextView buildNodeView(String label, int fillColor, int size) {
+    private TextView createTargetCircle(String label, int fillColor, int size) {
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextColor(Color.WHITE);
-        tv.setTextSize(14f);
+        tv.setTextSize(11f);
         tv.setGravity(Gravity.CENTER);
         tv.setWidth(size);
         tv.setHeight(size);
@@ -193,21 +220,16 @@ public class FloatingService extends Service {
         return tv;
     }
 
-    private WindowManager.LayoutParams buildNodeParams(int size, int x, int y) {
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(
-                size, size,
-                getLayoutFlag(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                PixelFormat.TRANSLUCENT
-        );
-        p.gravity = Gravity.TOP | Gravity.START;
-        p.x = x;
-        p.y = y;
-        return p;
+    private String formatTargetLabel(TargetItem item) {
+        if (item.type.equals("TAP")) {
+            return item.id + "\n" + item.delayMs + "ms";
+        } else {
+            return item.id + "S\n" + item.delayMs + "ms";
+        }
     }
 
-    private void attachNodeTouch(TextView view, WindowManager.LayoutParams params, TargetItem item) {
-        view.setOnTouchListener(new View.OnTouchListener() {
+    private void attachDragAndClick(TextView tv, WindowManager.LayoutParams params, TargetItem item, boolean allowDialog) {
+        tv.setOnTouchListener(new View.OnTouchListener() {
             private int initialX, initialY;
             private float initialTouchX, initialTouchY;
             private long downTime;
@@ -226,10 +248,10 @@ public class FloatingService extends Service {
                     case MotionEvent.ACTION_MOVE:
                         params.x = initialX + (int) (event.getRawX() - initialTouchX);
                         params.y = initialY + (int) (event.getRawY() - initialTouchY);
-                        windowManager.updateViewLayout(view, params);
+                        windowManager.updateViewLayout(tv, params);
                         return true;
                     case MotionEvent.ACTION_UP:
-                        if (System.currentTimeMillis() - downTime < 220 &&
+                        if (allowDialog && System.currentTimeMillis() - downTime < 250 &&
                             Math.abs(event.getRawX() - initialTouchX) < 15 &&
                             Math.abs(event.getRawY() - initialTouchY) < 15) {
                             showDelayDialog(item);
@@ -247,24 +269,193 @@ public class FloatingService extends Service {
             return;
         }
         int id = targets.size() + 1;
-        int size = 104;
+        int size = 120;
 
         TargetItem item = new TargetItem();
         item.id = id;
         item.type = type;
-        item.delayMs = 50;
+        item.delayMs = type.equals("TAP") ? 40 : 250;
 
-        if (type.equals("TAP")) {
-            TextView tv = buildNodeView(String.valueOf(id), Color.parseColor("#B32979FF"), size);
-            WindowManager.LayoutParams p = buildNodeParams(size, 420 + (id * 25), 550 + (id * 25));
-            item.viewStart = tv;
-            item.paramsStart = p;
-            attachNodeTouch(tv, p, item);
-            windowManager.addView(tv, p);
-            if (isHidden) tv.setVisibility(View.GONE);
+        int fillColor = type.equals("TAP") ? Color.parseColor("#B32979FF") : Color.parseColor("#B3AA00FF");
+        TextView tv = createTargetCircle(formatTargetLabel(item), fillColor, size);
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                size, size, getLayoutFlag(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+        );
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = 400 + (id * 25);
+        params.y = 500 + (id * 25);
+
+        item.view = tv;
+        item.params = params;
+        attachDragAndClick(tv, params, item, true);
+        targets.add(item);
+        windowManager.addView(tv, params);
+
+        if (type.equals("SWIPE")) {
+            TextView endTv = createTargetCircle(id + "E", Color.parseColor("#B3E040FB"), size);
+            WindowManager.LayoutParams endParams = new WindowManager.LayoutParams(
+                    size, size, getLayoutFlag(),
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                    PixelFormat.TRANSLUCENT
+            );
+            endParams.gravity = Gravity.TOP | Gravity.START;
+            endParams.x = params.x;
+            endParams.y = Math.max(100, params.y - 300);
+
+            item.endView = endTv;
+            item.endParams = endParams;
+            attachDragAndClick(endTv, endParams, item, false);
+            windowManager.addView(endTv, endParams);
+            if (isHidden) endTv.setVisibility(View.GONE);
+        }
+
+        if (isHidden) tv.setVisibility(View.GONE);
+    }
+
+    private void showDelayDialog(TargetItem item) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+        builder.setTitle("จุดที่ " + item.id + " (" + item.type + ")");
+
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setText(String.valueOf(item.delayMs));
+        input.setHint(item.type.equals("TAP") ? "หน่วงเวลา (ms เช่น 20)" : "เวลาลากนิ้ว (ms เช่น 250)");
+        builder.setView(input);
+
+        builder.setPositiveButton("บันทึก", (dialog, which) -> {
+            try {
+                int val = Integer.parseInt(input.getText().toString().trim());
+                item.delayMs = Math.max(5, val);
+                item.view.setText(formatTargetLabel(item));
+                Toast.makeText(this, "ตั้งเวลาจุด " + item.id + " = " + item.delayMs + " ms", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "กรุณากรอกตัวเลข", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        builder.setNegativeButton("ยกเลิก", (dialog, which) -> dialog.cancel());
+
+        AlertDialog dialog = builder.create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setType(getLayoutFlag());
+        }
+        dialog.show();
+    }
+
+    private void removeLastTarget() {
+        if (isPlaying || targets.isEmpty()) return;
+        TargetItem last = targets.remove(targets.size() - 1);
+        windowManager.removeView(last.view);
+        if (last.endView != null) {
+            windowManager.removeView(last.endView);
+        }
+    }
+
+    private void toggleHideTargets() {
+        isHidden = !isHidden;
+        btnHide.setTextColor(isHidden ? Color.parseColor("#FFAB00") : Color.WHITE);
+        int vis = isHidden ? View.GONE : View.VISIBLE;
+        for (TargetItem item : targets) {
+            item.view.setVisibility(vis);
+            if (item.endView != null) item.endView.setVisibility(vis);
+        }
+    }
+
+    private void togglePlay() {
+        if (targets.isEmpty()) {
+            Toast.makeText(this, "กรุณากด + เพื่อเพิ่มจุดคลิกก่อน", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        isPlaying = !isPlaying;
+        if (isPlaying) {
+            btnPlay.setText("⏸");
+            btnPlay.setTextColor(Color.parseColor("#FFAB00"));
+            if (isMinimized) btnMinimize.setText("⏸");
+            setTargetsTouchable(false);
+            syncToRootModule(true);
         } else {
-            TextView tvS = buildNodeView(id + "S", Color.parseColor("#B3AA00FF"), size);
-            WindowManager.LayoutParams pS = buildNodeParams(size, 420 + (id * 25), 680);
+            btnPlay.setText("▶");
+            btnPlay.setTextColor(Color.parseColor("#00E676"));
+            if (isMinimized) btnMinimize.setText("▶");
+            setTargetsTouchable(true);
+            syncToRootModule(false);
+        }
+    }
+
+    private void setTargetsTouchable(boolean touchable) {
+        for (TargetItem item : targets) {
+            updateViewFlag(item.view, item.params, touchable);
+            if (item.endView != null) {
+                updateViewFlag(item.endView, item.endParams, touchable);
+            }
+        }
+    }
+
+    private void updateViewFlag(View v, WindowManager.LayoutParams p, boolean touchable) {
+        if (touchable) {
+            p.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        } else {
+            p.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        }
+        windowManager.updateViewLayout(v, p);
+    }
+
+    private void syncToRootModule(boolean active) {
+        new Thread(() -> {
+            try {
+                int[] loc = new int[2];
+                StringBuilder sb = new StringBuilder();
+                sb.append(active ? '1' : '0').append('\n');
+
+                if (active) {
+                    for (TargetItem item : targets) {
+                        item.view.getLocationOnScreen(loc);
+                        int sx = loc[0] + 60;
+                        int sy = loc[1] + 60;
+                        if (item.type.equals("SWIPE") && item.endView != null) {
+                            item.endView.getLocationOnScreen(loc);
+                            int ex = loc[0] + 60;
+                            int ey = loc[1] + 60;
+                            sb.append("swipe ").append(sx).append(' ').append(sy)
+                              .append(' ').append(ex).append(' ').append(ey)
+                              .append(' ').append(item.delayMs).append('\n');
+                        } else {
+                            sb.append("tap ").append(sx).append(' ').append(sy)
+                              .append(' ').append(item.delayMs).append('\n');
+                        }
+                    }
+                }
+
+                Process su = Runtime.getRuntime().exec("su");
+                OutputStream os = su.getOutputStream();
+                String script = "mkdir -p /data/local/tmp/root_autoclick && " +
+                                "cat << 'EOF' > /data/local/tmp/root_autoclick/config.txt\n" +
+                                sb.toString() +
+                                "EOF\n" +
+                                "chmod 666 /data/local/tmp/root_autoclick/config.txt\nexit\n";
+                os.write(script.getBytes(StandardCharsets.UTF_8));
+                os.flush();
+                su.waitFor();
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }).start();
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        syncToRootModule(false);
+        if (controlPanel != null) windowManager.removeView(controlPanel);
+        for (TargetItem item : targets) {
+            windowManager.removeView(item.view);
+            if (item.endView != null) windowManager.removeView(item.endView);
+        }
+    }
+}    WindowManager.LayoutParams pS = buildNodeParams(size, 420 + (id * 25), 680);
             TextView tvE = buildNodeView(id + "E", Color.parseColor("#B3FF6D00"), size);
             WindowManager.LayoutParams pE = buildNodeParams(size, 420 + (id * 25), 360);
 
