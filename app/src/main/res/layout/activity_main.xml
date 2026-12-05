@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="24dp"
+    android:background="#121212">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Root Auto Clicker Overlay"
+        android:textColor="#FFFFFF"
+        android:textSize="22sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="16dp"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="ทำงานร่วมกับโมดูล root_autoclick_v3 ใน ReSukiSU\nกดปุ่มด้านล่างเพื่อเปิดแถบควบคุมลอยทับหน้าจอเกม"
+        android:textColor="#BBBBBB"
+        android:textSize="14sp"
+        android:gravity="center"
+        android:layout_marginBottom="28dp"/>
+
+    <Button
+        android:id="@+id/btnStartOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:text="เปิดแถบควบคุมลอย (START OVERLAY)"
+        android:textStyle="bold"
+        android:backgroundTint="#00E676"
+        android:textColor="#000000"/>
+
+    <Button
+        android:id="@+id/btnStopOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="12dp"
+        android:text="ปิดแถบควบคุม (STOP OVERLAY)"
+        android:textStyle="bold"
+        android:backgroundTint="#FF5252"
+        android:textColor="#FFFFFF"/>
+</LinearLayout>
