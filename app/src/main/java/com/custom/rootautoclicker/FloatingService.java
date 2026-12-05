@@ -213,20 +213,16 @@ public class FloatingService extends Service {
         btnPlay.setTextColor(Color.parseColor(isRunning ? "#FF5252" : "#00E676"));
         syncToRootModule(isRunning);
     }
-
-    private void syncToRootModule(boolean active) {
+    
+        private void syncToRootModule(boolean active) {
         StringBuilder sb = new StringBuilder();
-        sb.append(active ? "1
-" : "0
-");
+        sb.append(active ? "1\n" : "0\n");
         for (TargetItem item : targets) {
             int centerX = item.params.x + 55;
             int centerY = item.params.y + 55;
-            sb.append("tap ").append(centerX).append(" ").append(centerY).append(" ").append(item.delayMs).append("
-");
+            sb.append("tap ").append(centerX).append(" ").append(centerY).append(" ").append(item.delayMs).append("\n");
         }
-        String cmd = "printf '" + sb.toString().replace("
-", "\n") + "' > /data/adb/modules/root_autoclick/config.txt";
+        String cmd = "printf '" + sb.toString().replace("\n", "\\n") + "' > /data/adb/modules/root_autoclick/config.txt";
         try {
             Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
         } catch (Exception ignored) {}
